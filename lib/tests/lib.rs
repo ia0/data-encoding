@@ -544,6 +544,62 @@ fn decode_pad() {
 }
 
 #[test]
+fn encode_block_boundaries() {
+    use data_encoding::{BASE32, BASE32_NOPAD, BASE64, BASE64_NOPAD, HEXLOWER};
+
+    let bytes: Vec<u8> = (0 .. 64).map(|i| (i * 37) as u8).collect();
+    for base in &[HEXLOWER, BASE32, BASE32_NOPAD, BASE64, BASE64_NOPAD] {
+        for len in 0 ..= bytes.len() {
+            let input = &bytes[.. len];
+            // Encoding one block at a time bypasses the grouped loop.
+            let mut expected = String::new();
+            for block in input.chunks(base.encode_align()) {
+                expected.push_str(&base.encode(block));
+            }
+            assert_eq!(base.encode(input), expected);
+            assert_eq!(base.decode(expected.as_bytes()).unwrap(), input);
+        }
+    }
+}
+
+#[test]
+fn mime_line_boundaries() {
+    use data_encoding::{BASE64, BASE64_MIME};
+
+    // A 76-character MIME line holds 57 input bytes.
+    let bytes: Vec<u8> = (0 .. 117).collect();
+    for len in 0 ..= bytes.len() {
+        let input = &bytes[.. len];
+        let mut expected = String::new();
+        for line in input.chunks(57) {
+            expected.push_str(&BASE64.encode(line));
+            expected.push_str("\r\n");
+        }
+        assert_eq!(BASE64_MIME.encode(input), expected);
+        assert_eq!(BASE64_MIME.decode(expected.as_bytes()).unwrap(), input);
+    }
+}
+
+#[test]
+fn wrap_at_block_boundaries() {
+    let base = &data_encoding::BASE64;
+    let mut spec = base.specification();
+    spec.wrap.width = 16;
+    spec.wrap.separator.push_str("\r\n");
+    let wrapped = spec.encoding().unwrap();
+    let bytes = b"abcdefghijklmnopqrstuvwxyz";
+    for len in 0 ..= bytes.len() {
+        let input = &bytes[.. len];
+        let mut expected = String::new();
+        for line in input.chunks(12) {
+            expected.push_str(&base.encode(line));
+            expected.push_str("\r\n");
+        }
+        assert_eq!(wrapped.encode(input), expected);
+    }
+}
+
+#[test]
 fn encode_wrap() {
     let mut spec = data_encoding::BASE64_NOPAD.specification();
     spec.wrap.width = 4;

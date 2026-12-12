@@ -241,36 +241,12 @@ macro_rules! dispatch {
     ($body: expr) => { $body };
 }
 
-fn chunk_unchecked<T>(x: &[T], n: usize, i: usize) -> &[T] {
-    safety_assert!((i + 1) * n <= x.len());
-    // SAFETY: Ensured by correctness requirements (and asserted above).
-    unsafe { core::slice::from_raw_parts(x.as_ptr().add(n * i), n) }
-}
-
-fn chunk_mut_unchecked<T>(x: &mut [T], n: usize, i: usize) -> &mut [T] {
-    safety_assert!((i + 1) * n <= x.len());
-    // SAFETY: Ensured by correctness requirements (and asserted above).
-    unsafe { core::slice::from_raw_parts_mut(x.as_mut_ptr().add(n * i), n) }
-}
-
 fn div_ceil(x: usize, m: usize) -> usize {
     (x + m - 1) / m
 }
 
 fn floor(x: usize, m: usize) -> usize {
     x / m * m
-}
-
-#[inline]
-fn vectorize<F: FnMut(usize)>(n: usize, bs: usize, mut f: F) {
-    for k in 0 .. n / bs {
-        for i in k * bs .. (k + 1) * bs {
-            f(i);
-        }
-    }
-    for i in floor(n, bs) .. n {
-        f(i);
-    }
 }
 
 /// Decoding error kind
@@ -387,6 +363,7 @@ fn encode_block<B: Static<usize>, M: Static<bool>>(
     }
 }
 
+#[inline]
 fn encode_mut<B: Static<usize>, M: Static<bool>>(
     bit: B, msb: M, symbols: &[u8; 256], input: &[u8], output: &mut [u8],
 ) {
@@ -399,11 +376,20 @@ fn encode_mut<B: Static<usize>, M: Static<bool>>(
         6 => 4,
         _ => 1,
     };
-    vectorize(n, bs, |i| {
-        let input = chunk_unchecked(input, enc, i);
-        let output = chunk_mut_unchecked(output, dec, i);
-        encode_block(bit, msb, symbols, input, output);
-    });
+    // Keep full groups together so that the compiler can vectorize the block loop.
+    let groups = input.chunks_exact(bs * enc).zip(output.chunks_exact_mut(bs * dec));
+    for (src, dst) in groups {
+        for i in 0 .. bs {
+            let src = &src[i * enc .. (i + 1) * enc];
+            let dst = &mut dst[i * dec .. (i + 1) * dec];
+            encode_block(bit, msb, symbols, src, dst);
+        }
+    }
+    for i in floor(n, bs) .. n {
+        let src = &input[i * enc .. (i + 1) * enc];
+        let dst = &mut output[i * dec .. (i + 1) * dec];
+        encode_block(bit, msb, symbols, src, dst);
+    }
     encode_block(bit, msb, symbols, &input[enc * n ..], &mut output[dec * n ..]);
 }
 
@@ -431,6 +417,8 @@ fn decode_block<B: Static<usize>, M: Static<bool>>(
 // Fails if an input character does not translate to a symbol. The error `pos`
 // is the lowest index of such character. The output is valid up to `pos / dec *
 // enc` excluded.
+// Keep the block loop out of the padding and line wrapping paths.
+#[inline(never)]
 fn decode_mut<B: Static<usize>, M: Static<bool>>(
     bit: B, msb: M, values: &[u8; 256], input: &[u8], output: &mut [u8],
 ) -> Result<(), usize> {
@@ -438,10 +426,9 @@ fn decode_mut<B: Static<usize>, M: Static<bool>>(
     let enc = enc(bit.val());
     let dec = dec(bit.val());
     let n = input.len() / dec;
-    for i in 0 .. n {
-        let input = chunk_unchecked(input, dec, i);
-        let output = chunk_mut_unchecked(output, enc, i);
-        decode_block(bit, msb, values, input, output).map_err(|e| dec * i + e)?;
+    let blocks = input.chunks_exact(dec).zip(output.chunks_exact_mut(enc));
+    for (i, (src, dst)) in blocks.enumerate() {
+        decode_block(bit, msb, values, src, dst).map_err(|e| dec * i + e)?;
     }
     decode_block(bit, msb, values, &input[dec * n ..], &mut output[enc * n ..])
         .map_err(|e| dec * n + e)
@@ -546,11 +533,10 @@ fn encode_wrap_mut<
     let dec = col * dec(bit.val()) + end.len();
     let olen = dec - end.len();
     let n = input.len() / enc;
-    for i in 0 .. n {
-        let input = chunk_unchecked(input, enc, i);
-        let output = chunk_mut_unchecked(output, dec, i);
-        encode_base(bit, msb, symbols, input, &mut output[.. olen]);
-        output[olen ..].copy_from_slice(end);
+    for (src, dst) in input.chunks_exact(enc).zip(output.chunks_exact_mut(dec)) {
+        let (line, separator) = dst.split_at_mut(olen);
+        encode_base(bit, msb, symbols, src, line);
+        separator.copy_from_slice(end);
     }
     if input.len() > enc * n {
         let olen = dec * n + encode_pad_len(bit, pad, input.len() - enc * n);
