@@ -8,6 +8,7 @@
 
 ### Patch
 
+- Use a small buffer in `Encoding::encode_write()` for short inputs
 - Allocate exact length when building an encoding from a specification
 - Clarify wrapping behavior on empty output in documentation
 - Fix `redundant_explicit_links` rustdoc lint
