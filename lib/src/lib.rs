@@ -1449,6 +1449,12 @@ impl Encoding {
     pub fn encode_write(
         &self, input: &[u8], output: &mut impl core::fmt::Write,
     ) -> core::fmt::Result {
+        if !input.is_empty() && input.len() <= 96 {
+            let len = self.encode_len(input.len());
+            if len <= 128 {
+                return output.write_str(self.encode_mut_str(input, &mut [0; 128][.. len]));
+            }
+        }
         self.encode_write_buffer(input, output, &mut [0; 1024])
     }
 
