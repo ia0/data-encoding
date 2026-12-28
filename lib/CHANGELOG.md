@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.12.0-git
+## 2.12.0
 
 ### Minor
 

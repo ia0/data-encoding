@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.11-git
+## 0.3.11
 
 ### Patch
 
