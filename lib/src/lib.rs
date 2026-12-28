@@ -1410,6 +1410,10 @@ impl Encoding {
 
     /// Appends the encoding of `input` to `output`
     ///
+    /// # Panics
+    ///
+    /// Panics if the resulting length would overflow `usize`.
+    ///
     /// # Examples
     ///
     /// ```rust
@@ -1422,10 +1426,12 @@ impl Encoding {
     /// ```
     #[cfg(feature = "alloc")]
     pub fn encode_append(&self, input: &[u8], output: &mut String) {
-        // SAFETY: Ensured by correctness guarantees of encode_mut (and asserted below).
-        let output = unsafe { output.as_mut_vec() };
         let output_len = output.len();
-        output.resize(output_len + self.encode_len(input.len()), 0u8);
+        let new_len = output_len.checked_add(self.encode_len(input.len())).unwrap();
+        // SAFETY: `new_len >= output_len`, so `resize` preserves the existing UTF-8 prefix and
+        // only appends NUL bytes before `encode_mut` overwrites them with ASCII (asserted below).
+        let output = unsafe { output.as_mut_vec() };
+        output.resize(new_len, 0u8);
         self.encode_mut(input, &mut output[output_len ..]);
         safety_assert!(output[output_len ..].is_ascii());
     }

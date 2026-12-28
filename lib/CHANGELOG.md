@@ -8,6 +8,7 @@
 
 ### Patch
 
+- Fix soundness bug on length overflow in `Encoding::encode_append()`
 - Use a small buffer in `Encoding::encode_write()` for short inputs
 - Allocate exact length when building an encoding from a specification
 - Clarify wrapping behavior on empty output in documentation
