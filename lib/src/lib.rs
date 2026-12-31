@@ -1854,7 +1854,49 @@ pub struct Display<'a> {
 
 impl core::fmt::Display for Display<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        self.encoding.encode_write(self.input, f)
+        // The encoded output is ASCII, so its byte length is also its
+        // character count for width and precision purposes.
+        let mut len = self.encoding.encode_len(self.input.len());
+        if let Some(precision) = f.precision() {
+            len = core::cmp::min(len, precision);
+        }
+        let padding = f.width().unwrap_or(0).saturating_sub(len);
+        if padding == 0 && f.precision().is_none() {
+            return self.encoding.encode_write(self.input, f);
+        }
+        let (left, right) = match f.align() {
+            Some(core::fmt::Alignment::Right) => (padding, 0),
+            Some(core::fmt::Alignment::Center) => (padding / 2, padding - padding / 2),
+            _ => (0, padding),
+        };
+        for _ in 0 .. left {
+            core::fmt::Write::write_char(f, f.fill())?;
+        }
+        self.encoding.encode_write(self.input, &mut Limited { f, remaining: len })?;
+        for _ in 0 .. right {
+            core::fmt::Write::write_char(f, f.fill())?;
+        }
+        Ok(())
+    }
+}
+
+/// A `fmt::Write` sink that forwards at most `remaining` bytes.
+///
+/// Only used for encoded output, which is ASCII, so truncating at a byte
+/// boundary never splits a character.
+struct Limited<'a, 'b> {
+    f: &'a mut core::fmt::Formatter<'b>,
+    remaining: usize,
+}
+
+impl core::fmt::Write for Limited<'_, '_> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let take = core::cmp::min(s.len(), self.remaining);
+        self.remaining -= take;
+        if take == 0 {
+            return Ok(());
+        }
+        self.f.write_str(&s[.. take])
     }
 }
 

@@ -729,3 +729,16 @@ fn decode_align() {
     test(&[b"Zm9v\r\n", b"YmE=\r\n"], b"fooba");
     test(&[b"Zm9v\r\nYmFy", b"\r\nZm9v"], b"foobarfoo");
 }
+
+#[test]
+fn encode_display_format() {
+    static BASE64: Encoding = data_encoding::BASE64;
+    let display = BASE64.encode_display(b"foo");
+    assert_eq!(format!("{display}"), "Zm9v");
+    assert_eq!(format!("{display:>8}"), "    Zm9v");
+    assert_eq!(format!("{display:<8}"), "Zm9v    ");
+    assert_eq!(format!("{display:^9}"), "  Zm9v   ");
+    assert_eq!(format!("{display:*>8}"), "****Zm9v");
+    assert_eq!(format!("{display:.2}"), "Zm");
+    assert_eq!(format!("{display:>6.2}"), "    Zm");
+}
