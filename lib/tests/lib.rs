@@ -731,14 +731,62 @@ fn decode_align() {
 }
 
 #[test]
-fn encode_display_format() {
+fn encode_display() {
     static BASE64: Encoding = data_encoding::BASE64;
+    static BASE64_NOPAD: Encoding = data_encoding::BASE64_NOPAD;
+    static BASE64_MIME: Encoding = data_encoding::BASE64_MIME;
+
     let display = BASE64.encode_display(b"foo");
-    assert_eq!(format!("{display}"), "Zm9v");
-    assert_eq!(format!("{display:>8}"), "    Zm9v");
-    assert_eq!(format!("{display:<8}"), "Zm9v    ");
-    assert_eq!(format!("{display:^9}"), "  Zm9v   ");
-    assert_eq!(format!("{display:*>8}"), "****Zm9v");
-    assert_eq!(format!("{display:.2}"), "Zm");
-    assert_eq!(format!("{display:>6.2}"), "    Zm");
+    assert_eq!(format!("{}", display), "Zm9v");
+    assert_eq!(format!("{:8}", display), "Zm9v    ");
+    assert_eq!(format!("{:>8}", display), "    Zm9v");
+    assert_eq!(format!("{:<8}", display), "Zm9v    ");
+    assert_eq!(format!("{:^9}", display), "  Zm9v   ");
+    assert_eq!(format!("{:*>8}", display), "****Zm9v");
+    assert_eq!(format!("{:\u{2603}>6}", display), "\u{2603}\u{2603}Zm9v");
+    assert_eq!(format!("{:.0}", display), "");
+    assert_eq!(format!("{:>4.0}", display), "    ");
+    assert_eq!(format!("{:.2}", display), "Zm");
+    assert_eq!(format!("{:.4}", display), "Zm9v");
+    assert_eq!(format!("{:.10}", display), "Zm9v");
+    assert_eq!(format!("{:>6.2}", display), "    Zm");
+
+    // Empty input
+    let display = BASE64.encode_display(b"");
+    assert_eq!(format!("{}", display), "");
+    assert_eq!(format!("{:>4}", display), "    ");
+    assert_eq!(format!("{:.2}", display), "");
+
+    // Padded partial block
+    let display = BASE64.encode_display(b"f");
+    assert_eq!(format!("{}", display), "Zg==");
+    assert_eq!(format!("{:>6}", display), "  Zg==");
+    assert_eq!(format!("{:.3}", display), "Zg=");
+    assert_eq!(format!("{:.4}", display), "Zg==");
+    assert_eq!(format!("{:.10}", display), "Zg==");
+
+    // Multi-block input (padded and unpadded)
+    let display = BASE64.encode_display(b"fooba");
+    assert_eq!(format!("{:.4}", display), "Zm9v");
+    assert_eq!(format!("{:.5}", display), "Zm9vY");
+    assert_eq!(format!("{:>10}", display), "  Zm9vYmE=");
+    let display = BASE64_NOPAD.encode_display(b"fooba");
+    assert_eq!(format!("{:.4}", display), "Zm9v");
+    assert_eq!(format!("{:.5}", display), "Zm9vY");
+    assert_eq!(format!("{:>10}", display), "   Zm9vYmE");
+
+    // Wrapped encoding
+    let display = BASE64_MIME.encode_display(b"foo");
+    assert_eq!(format!("{:>8}", display), "  Zm9v\r\n");
+    assert_eq!(format!("{:.5}", display), "Zm9v\r");
+    let input = [b'a'; 60];
+    let expected = BASE64_MIME.encode(&input);
+    let display = BASE64_MIME.encode_display(&input);
+    assert_eq!(format!("{:.77}", display), &expected[.. 77]);
+    assert_eq!(format!("{:.78}", display), &expected[.. 78]);
+    assert_eq!(format!("{:.80}", display), &expected[.. 80]);
+    let input = [b'a'; 55];
+    let expected = BASE64_MIME.encode(&input);
+    let display = BASE64_MIME.encode_display(&input);
+    assert_eq!(format!("{:>80}", display), format!("  {}", expected));
 }

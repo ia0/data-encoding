@@ -1480,10 +1480,7 @@ impl Encoding {
         let (enc, dec) = self.block_len();
         for input in input.chunks(buffer.len() / dec * enc) {
             let buffer = &mut buffer[.. self.encode_len(input.len())];
-            self.encode_mut(input, buffer);
-            safety_assert!(buffer.is_ascii());
-            // SAFETY: Ensured by correctness guarantees of encode_mut (and asserted above).
-            output.write_str(unsafe { core::str::from_utf8_unchecked(buffer) })?;
+            output.write_str(self.encode_mut_str(input, buffer))?;
         }
         Ok(())
     }
@@ -1854,49 +1851,41 @@ pub struct Display<'a> {
 
 impl core::fmt::Display for Display<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        // The encoded output is ASCII, so its byte length is also its
-        // character count for width and precision purposes.
-        let mut len = self.encoding.encode_len(self.input.len());
-        if let Some(precision) = f.precision() {
-            len = core::cmp::min(len, precision);
-        }
+        use core::fmt::{Alignment, Write};
+        let full_len = self.encoding.encode_len(self.input.len());
+        let len = match f.precision() {
+            Some(precision) => core::cmp::min(full_len, precision),
+            None => full_len,
+        };
         let padding = f.width().unwrap_or(0).saturating_sub(len);
-        if padding == 0 && f.precision().is_none() {
+        if padding == 0 && len == full_len {
             return self.encoding.encode_write(self.input, f);
         }
         let (left, right) = match f.align() {
-            Some(core::fmt::Alignment::Right) => (padding, 0),
-            Some(core::fmt::Alignment::Center) => (padding / 2, padding - padding / 2),
+            Some(Alignment::Right) => (padding, 0),
+            Some(Alignment::Center) => (padding / 2, padding - padding / 2),
             _ => (0, padding),
         };
-        for _ in 0 .. left {
-            core::fmt::Write::write_char(f, f.fill())?;
+        (0 .. left).try_for_each(|_| f.write_char(f.fill()))?;
+        if len == full_len {
+            self.encoding.encode_write(self.input, f)?;
+        } else {
+            let (enc, dec) = self.encoding.block_len();
+            let (prefix, suffix) = self.input.split_at(len / dec * enc);
+            if !prefix.is_empty() {
+                self.encoding.encode_write(prefix, f)?;
+            }
+            let rem = len % dec;
+            if rem > 0 {
+                let suffix = &suffix[.. core::cmp::min(suffix.len(), enc)];
+                let olen = self.encoding.encode_len(suffix.len());
+                let mut buffer = [0; 512];
+                let output = self.encoding.encode_mut_str(suffix, &mut buffer[.. olen]);
+                f.write_str(&output[.. rem])?;
+            }
         }
-        self.encoding.encode_write(self.input, &mut Limited { f, remaining: len })?;
-        for _ in 0 .. right {
-            core::fmt::Write::write_char(f, f.fill())?;
-        }
+        (0 .. right).try_for_each(|_| f.write_char(f.fill()))?;
         Ok(())
-    }
-}
-
-/// A `fmt::Write` sink that forwards at most `remaining` bytes.
-///
-/// Only used for encoded output, which is ASCII, so truncating at a byte
-/// boundary never splits a character.
-struct Limited<'a, 'b> {
-    f: &'a mut core::fmt::Formatter<'b>,
-    remaining: usize,
-}
-
-impl core::fmt::Write for Limited<'_, '_> {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let take = core::cmp::min(s.len(), self.remaining);
-        self.remaining -= take;
-        if take == 0 {
-            return Ok(());
-        }
-        self.f.write_str(&s[.. take])
     }
 }
 
