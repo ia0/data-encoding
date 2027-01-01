@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.12-git
+
+### Patch
+
+- Update `data-encoding` version
+
 ## 0.3.11
 
 ### Patch

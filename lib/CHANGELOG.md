@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.12.1-git
+
+### Patch
+
+- Properly support width, alignment, fill, and precision in `Display`
+
 ## 2.12.0
 
 ### Minor
